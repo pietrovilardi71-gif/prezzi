@@ -263,6 +263,7 @@
       <img id="detailImg" class="detail-img" />
       <h2 id="detailName" style="margin-top:12px"></h2>
       <div class="detail-price" id="detailPrice"></div>
+      <div style="background:#fff;border-radius:12px;padding:8px;text-align:center" id="barcodeBox"><svg id="barcodeSvg" style="max-width:100%;height:auto"></svg></div>
       <div class="detail-barcode" id="detailBarcode"></div>
       <p id="detailCat" style="color:var(--muted);margin:8px 0"></p>
       <p id="detailNotes" style="margin:12px 0;white-space:pre-wrap"></p>
@@ -292,6 +293,7 @@
   <div class="toast" id="toast"></div>
 
   <script src="zxing.min.js"></script>
+  <script src="jsbarcode.min.js"></script>
   <script>
     // ========== DB ==========
     const DB_NAME = 'ArchivioPrezziDB';
@@ -655,6 +657,25 @@
     };
 
     // ========== Detail ==========
+    // Disegna il codice: EAN/UPC se valido, altrimenti Code 128
+    function drawBarcode(code) {
+      barcodeBox.style.display = 'none';
+      if (!code) return;
+      const type = { 13: 'EAN13', 12: 'UPC', 8: 'EAN8' }[/^\d+$/.test(code) ? code.length : 0];
+      for (const format of [type, 'CODE128']) {
+        if (!format) continue;
+        let ok = false;
+        try {
+          JsBarcode(barcodeSvg, code, { format, width: 3, height: 110, margin: 16, displayValue: false, valid: v => ok = v });
+        } catch (e) {}
+        if (!ok) continue;
+        // viewBox: il disegno si adatta allo schermo senza tagli
+        barcodeSvg.setAttribute('viewBox', `0 0 ${parseFloat(barcodeSvg.getAttribute('width'))} ${parseFloat(barcodeSvg.getAttribute('height'))}`);
+        barcodeBox.style.display = 'block';
+        return;
+      }
+    }
+
     function openDetail(id) {
       const p = products.find(x => x.id === id);
       if (!p) return;
@@ -663,6 +684,7 @@
       document.getElementById('detailName').textContent = p.name;
       document.getElementById('detailPrice').textContent = p.price ? '€ ' + p.price : 'Prezzo non impostato';
       document.getElementById('detailBarcode').textContent = p.barcode || 'Nessun codice';
+      drawBarcode(p.barcode);
       document.getElementById('detailCat').textContent = 'Categoria: ' + (p.category || '—');
       document.getElementById('detailNotes').textContent = p.notes || '';
       showSheet('detailOverlay');
