@@ -186,6 +186,16 @@
     .toast { bottom: auto; top: calc(12px + env(safe-area-inset-top, 0px)); }
     .top { display: flex; justify-content: space-between; align-items: center; }
     .link { background: none; border: 0; color: var(--primary); font-size: .95rem; padding: 10px 0 10px 12px; }
+    .scanner { position: relative; }
+    .scanner video { display: block; min-height: 240px; }
+    .frame { position: absolute; inset: 18% 8%; border: 3px solid rgba(255,255,255,.85); border-radius: 14px; pointer-events: none; }
+    .laser { position: absolute; left: 4%; right: 4%; height: 3px; background: var(--success); box-shadow: 0 0 14px 4px rgba(34,197,94,.7); animation: laser 1.6s ease-in-out infinite alternate; }
+    @keyframes laser { from { top: 4%; } to { top: 94%; } }
+    .reading { text-align: center; margin-top: 10px; }
+    .reading span { animation: blink 1.2s infinite; }
+    .reading span:nth-child(2) { animation-delay: .2s; }
+    .reading span:nth-child(3) { animation-delay: .4s; }
+    @keyframes blink { 50% { opacity: .15; } }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -298,8 +308,12 @@
 
   <div class="overlay" id="scanOverlay">
     <div class="sheet">
-      <h2>Inquadra il codice</h2>
-      <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
+      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v9</small></h2>
+      <div class="scanner">
+        <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
+        <div class="frame"><div class="laser"></div></div>
+      </div>
+      <p class="reading" role="status">Lettura in corso<span>.</span><span>.</span><span>.</span></p>
       <button class="btn btn-secondary" style="width:100%;margin-top:12px" onclick="history.back()">Annulla</button>
     </div>
   </div>
@@ -833,6 +847,7 @@
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } });
         scanVideo.srcObject = stream;
         await scanVideo.play();
+        stream.getVideoTracks()[0].applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
         const native = 'BarcodeDetector' in window ? new BarcodeDetector() : null;
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -841,10 +856,17 @@
           canvas.width = scanVideo.videoWidth; canvas.height = scanVideo.videoHeight;
           ctx.drawImage(scanVideo, 0, 0);
           let code = null;
-          try {
-            if (native) code = (await native.detect(canvas))[0]?.rawValue;
-            else code = reader.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(canvas)))).getText();
-          } catch (e) {} // nessun codice in questo fotogramma
+          if (native) {
+            try { code = (await native.detect(canvas))[0]?.rawValue; } catch (e) {}
+          }
+          // Riserva: ZXing, se il lettore del telefono non trova nulla
+          if (!code) {
+            try {
+              const source = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
+              const hints = new Map([[ZXing.DecodeHintType.TRY_HARDER, true]]);
+              code = reader.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(source)), hints).getText();
+            } catch (e) {} // nessun codice in questo fotogramma
+          }
           if (code && open()) {
             navigator.vibrate?.(100);
             window.addEventListener('popstate', () => setTimeout(() => onCode(code)), { once: true });
