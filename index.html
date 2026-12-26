@@ -296,6 +296,14 @@
     </div>
   </div>
 
+  <div class="overlay" id="scanOverlay">
+    <div class="sheet">
+      <h2>Inquadra il codice</h2>
+      <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
+      <button class="btn btn-secondary" style="width:100%;margin-top:12px" onclick="history.back()">Annulla</button>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script src="zxing.min.js"></script>
@@ -814,16 +822,44 @@
       catch (e) { return null; }
       finally { URL.revokeObjectURL(url); }
     }
-    function scan(onCode) {
-      const input = document.createElement('input');
-      input.type = 'file'; input.accept = 'image/*'; input.capture = 'environment';
-      input.onchange = async () => {
-        if (!input.files[0]) return;
-        toast('Lettura codice...');
-        const code = await readCode(input.files[0]).catch(() => null);
-        if (code) onCode(code); else toast('Codice non letto, riprova più vicino');
-      };
-      input.click();
+    // Lettura in diretta dalla fotocamera, senza scattare
+    async function scan(onCode) {
+      if (scanOverlay.classList.contains('show')) return;
+      scanOverlay.classList.add('show');
+      history.pushState({ sheet: true }, '');
+      const open = () => scanOverlay.classList.contains('show');
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } });
+        scanVideo.srcObject = stream;
+        await scanVideo.play();
+        const native = 'BarcodeDetector' in window ? new BarcodeDetector() : null;
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const reader = new ZXing.MultiFormatReader();
+        while (open() && !document.hidden) {
+          canvas.width = scanVideo.videoWidth; canvas.height = scanVideo.videoHeight;
+          ctx.drawImage(scanVideo, 0, 0);
+          let code = null;
+          try {
+            if (native) code = (await native.detect(canvas))[0]?.rawValue;
+            else code = reader.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(canvas)))).getText();
+          } catch (e) {} // nessun codice in questo fotogramma
+          if (code && open()) {
+            navigator.vibrate?.(100);
+            window.addEventListener('popstate', () => setTimeout(() => onCode(code)), { once: true });
+            history.back();
+            return;
+          }
+          await new Promise(res => setTimeout(res, 150));
+        }
+        if (open()) history.back();
+      } catch (e) {
+        if (open()) history.back();
+        alert('Fotocamera non disponibile. Controlla di aver dato il permesso al sito.');
+      } finally {
+        stream?.getTracks().forEach(t => t.stop());
+      }
     }
     scanBtn.onclick = () => scan(code => { barcodeInput.value = code; toast('Codice trovato'); });
     findCodeBtn.onclick = () => scan(code => {
@@ -839,7 +875,11 @@
       document.getElementById(id).classList.add('show');
       if (!history.state?.sheet) history.pushState({ sheet: true }, '');
     }
-    const closeSheets = () => document.querySelectorAll('.overlay').forEach(o => o.classList.remove('show'));
+    const closeSheets = () => {
+      // lo scanner si chiude da solo, lasciando aperta la scheda sotto
+      if (scanOverlay.classList.contains('show')) return scanOverlay.classList.remove('show');
+      document.querySelectorAll('.overlay').forEach(o => o.classList.remove('show'));
+    };
     window.addEventListener('popstate', closeSheets);
     document.querySelectorAll('.overlay').forEach(o => o.addEventListener('click', e => {
       if (e.target === o && o.id !== 'formOverlay') history.back();
