@@ -224,6 +224,12 @@
         </div>
       </div>
       <div class="form-group">
+        <label>Altri angoli, fino a 4 (migliorano la ricerca)</label>
+        <input type="file" id="extraInput" accept="image/*" multiple hidden />
+        <div id="extraList" style="display:flex;gap:6px;margin-bottom:8px"></div>
+        <button type="button" class="btn btn-secondary" style="width:100%" onclick="extraInput.click()">➕ Aggiungi foto</button>
+      </div>
+      <div class="form-group">
         <label>Nome prodotto *</label>
         <input type="text" id="nameInput" placeholder="es. Banane Cicchita" />
       </div>
@@ -372,11 +378,11 @@
     }
 
     // Impronta visiva: colori (tonalità) e forme (direzione dei bordi) al centro della foto
-    function features(img) {
+    function features(img, crop = 0.8) {
       const N = 64, c = document.createElement('canvas');
       c.width = c.height = N;
       const ctx = c.getContext('2d');
-      const side = Math.min(img.width, img.height) * 0.8;
+      const side = Math.min(img.width, img.height) * crop;
       ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, N, N);
       return describe(ctx.getImageData(0, 0, N, N).data, N);
     }
@@ -405,41 +411,61 @@
       return { color: norm(color), shape: norm(shape) };
     }
     // Modello di Google (MediaPipe): gira sul telefono, le foto non vengono inviate
-    const MODEL = 'https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_small/float32/1/mobilenet_v3_small.tflite';
+    const modelUrl = n => `https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_${n}/float32/1/mobilenet_v3_${n}.tflite`;
+    let modelName = '';
     let modelJob = null;
     function loadModel() {
       modelJob ||= (async () => {
         const { FilesetResolver, ImageEmbedder } = await import('./mp/vision_bundle.mjs');
         const files = await FilesetResolver.forVisionTasks('./mp');
-        return ImageEmbedder.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL }, l2Normalize: true });
+        for (const n of ['large', 'small']) {
+          try {
+            const m = await ImageEmbedder.createFromOptions(files, { baseOptions: { modelAssetPath: modelUrl(n) }, l2Normalize: true });
+            modelName = n;
+            return m;
+          } catch (e) { if (n === 'small') throw e; }
+        }
       })().catch(e => { console.warn(e); modelJob = null; return null; });
       return modelJob;
     }
-    function embed(model, img) {
+    function embed(model, img, crop) {
       const c = document.createElement('canvas');
       c.width = c.height = 224;
-      const side = Math.min(img.width, img.height) * 0.8;
+      const side = Math.min(img.width, img.height) * crop;
       c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 224, 224);
       return Array.from(model.embed(c).embeddings[0].floatEmbedding, n => +n.toFixed(5));
     }
-    function score(query, p) {
-      const basic = similarity(query.feat, p.feat);
-      if (!query.emb || !p.emb) return basic;
-      const cos = query.emb.reduce((t, n, i) => t + n * p.emb[i], 0);
-      return 0.8 * Math.max(0, cos) + 0.2 * basic;
+    async function describePhoto(blob, model, crops) {
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.src = url;
+      try {
+        await img.decode();
+        return crops.map(k => ({ feat: features(img, k), emb: model ? embed(model, img, k) : null }));
+      } finally { URL.revokeObjectURL(url); }
+    }
+    // Vale la coppia migliore tra ritagli della ricerca e foto salvate
+    function score(queries, views) {
+      let best = 0;
+      for (const q of queries) for (const v of views) {
+        const basic = similarity(q.feat, v.feat);
+        const value = q.emb && v.emb ? 0.85 * Math.max(0, q.emb.reduce((t, n, i) => t + n * v.emb[i], 0)) + 0.15 * basic : basic;
+        best = Math.max(best, value);
+      }
+      return best;
     }
     function similarity(a, b) {
       const dot = (u, v) => u.reduce((t, n, i) => t + n * v[i], 0);
       return 0.6 * dot(a.color, b.color) + 0.4 * dot(a.shape, b.shape);
     }
-    // Calcolata una volta per prodotto, anche per quelli già salvati
-    async function ensureFeatures(p, model) {
-      if (p.feat && (p.emb || !model)) return;
-      const img = new Image();
-      img.src = p.thumbUrl;
-      await img.decode();
-      p.feat = features(img);
-      if (model) p.emb = embed(model, img);
+    // Calcolate una volta per prodotto e rifatte se cambiano foto o modello
+    async function ensureViews(p, model) {
+      const tag = model ? modelName : 'base';
+      if (p.views && p.viewsTag === tag) return;
+      const views = [];
+      for (const blob of [p.photoBlob, ...(p.extras || [])]) views.push(...await describePhoto(blob, model, [1, 0.75]));
+      p.views = views; p.viewsTag = tag;
+      delete p.feat; delete p.emb;
       const { thumbUrl, ...stored } = p;
       await saveProduct(stored);
     }
@@ -559,7 +585,30 @@
     }
 
     // ========== Form ==========
+    let extras = [];
+    function renderExtras() {
+      extraList.querySelectorAll('img').forEach(i => URL.revokeObjectURL(i.src));
+      extraList.innerHTML = '';
+      extras.forEach((blob, i) => {
+        const img = new Image(64, 64);
+        img.src = URL.createObjectURL(blob);
+        img.style.cssText = 'object-fit:cover;border-radius:8px';
+        img.onclick = () => { if (confirm('Rimuovere questa foto?')) { extras.splice(i, 1); renderExtras(); } };
+        extraList.append(img);
+      });
+    }
+    extraInput.onchange = () => {
+      const files = [...extraInput.files];
+      extraInput.value = '';
+      photoJob = photoJob.then(async () => {
+        for (const f of files) if (extras.length < 4) extras.push(await shrink(f));
+        renderExtras();
+      }).catch(() => toast('Foto non leggibile'));
+    };
+
     function openForm(editProduct = null) {
+      extras = [...(editProduct?.extras || [])];
+      renderExtras();
       editingId = editProduct ? editProduct.id : null;
       document.getElementById('formTitle').textContent = editProduct ? 'Modifica prodotto' : 'Nuovo prodotto';
       document.getElementById('nameInput').value = editProduct?.name || '';
@@ -635,6 +684,7 @@
         category,
         notes: document.getElementById('notesInput').value.trim(),
         photoBlob: currentPhotoBlob,
+        extras,
         visualHash: currentVisualHash,
         updatedAt: Date.now()
       };
@@ -718,18 +768,20 @@
         const file = e.target.files[0];
         if (!file) return;
         toast('Analisi in corso...');
-        const img = new Image();
-        img.onload = async () => {
-          const model = await loadModel();
-          if (!model) toast('Modello non disponibile: confronto semplice');
-          const query = { feat: features(img), emb: model && embed(model, img) };
-          URL.revokeObjectURL(img.src);
+        // Se nella foto c'è il codice a barre di un prodotto, è il risultato certo
+        const code = await readCode(file).catch(() => null);
+        const exact = code && products.find(p => p.barcode === code);
+        if (exact) return openDetail(exact.id);
+        const model = await loadModel();
+        if (!model) toast('Modello non disponibile: confronto semplice');
+        const queries = await describePhoto(file, model, [0.9, 0.65]).catch(() => null);
+        if (!queries) return toast('Foto non leggibile');
           const scored = [];
-          for (const p of products.filter(p => p.thumbUrl)) {
+          for (const p of products.filter(p => p.photoBlob)) {
             try {
-              await ensureFeatures(p, model);
-              await new Promise(res => setTimeout(res)); // lascia respirare lo schermo
-              scored.push({ ...p, _score: score(query, p) });
+              await ensureViews(p, model);
+              await new Promise(res => setTimeout(res));
+              scored.push({ ...p, _score: score(queries, p.views) });
             } catch (e) {} // foto illeggibile: la salta
           }
           scored.sort((a, b) => b._score - a._score);
@@ -744,8 +796,6 @@
           renderCategories();
           renderGrid(scored);
           toast('Risultati per somiglianza');
-        };
-        img.src = URL.createObjectURL(file);
       };
       input.click();
     };
@@ -798,7 +848,8 @@
     const toData = blob => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(blob); });
     exportBtn.onclick = async () => {
       const out = [];
-      for (const { thumbUrl, photoBlob, ...p } of products) out.push({ ...p, photo: photoBlob ? await toData(photoBlob) : null });
+      for (const { thumbUrl, photoBlob, views, viewsTag, feat, emb, extras = [], ...p } of products)
+        out.push({ ...p, photo: photoBlob ? await toData(photoBlob) : null, more: await Promise.all(extras.map(toData)) });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' }));
       a.download = `prezzi-${new Date().toISOString().slice(0, 10)}.json`;
@@ -809,9 +860,10 @@
       try {
         const list = JSON.parse(await importInput.files[0].text());
         if (!confirm(`Importare ${list.length} prodotti? Quelli con lo stesso codice o nome vengono aggiornati.`)) return;
-        for (const { id, photo, ...p } of list) {
+        for (const { id, photo, more = [], ...p } of list) {
           if (!p.name) continue;
           if (photo?.startsWith('data:image/')) p.photoBlob = await (await fetch(photo)).blob();
+          p.extras = await Promise.all(more.filter(m => m.startsWith('data:image/')).map(async m => (await fetch(m)).blob()));
           const old = products.find(x => p.barcode ? x.barcode === p.barcode : x.name === p.name);
           if (old) p.id = old.id;
           await saveProduct(p);
