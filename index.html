@@ -237,7 +237,11 @@
         <label>Altri angoli, fino a 4 (migliorano la ricerca)</label>
         <input type="file" id="extraInput" accept="image/*" multiple hidden />
         <div id="extraList" style="display:flex;gap:6px;margin-bottom:8px"></div>
-        <button type="button" class="btn btn-secondary" style="width:100%" onclick="extraInput.click()">➕ Aggiungi foto</button>
+        <input type="file" id="extraCamera" accept="image/*" capture="environment" hidden />
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn btn-secondary" onclick="extraCamera.click()">📷 Scatta</button>
+          <button type="button" class="btn btn-secondary" onclick="extraInput.click()">🖼️ Galleria</button>
+        </div>
       </div>
       <div class="form-group">
         <label>Nome prodotto *</label>
@@ -308,7 +312,7 @@
 
   <div class="overlay" id="scanOverlay">
     <div class="sheet">
-      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v9</small></h2>
+      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v10</small></h2>
       <div class="scanner">
         <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
         <div class="frame"><div class="laser"></div></div>
@@ -619,9 +623,9 @@
         extraList.append(img);
       });
     }
-    extraInput.onchange = () => {
-      const files = [...extraInput.files];
-      extraInput.value = '';
+    extraInput.onchange = extraCamera.onchange = (e) => {
+      const files = [...e.target.files];
+      e.target.value = '';
       photoJob = photoJob.then(async () => {
         for (const f of files) if (extras.length < 4) extras.push(await shrink(f));
         renderExtras();
