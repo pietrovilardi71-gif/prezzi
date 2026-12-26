@@ -827,9 +827,11 @@
     }
     scanBtn.onclick = () => scan(code => { barcodeInput.value = code; toast('Codice trovato'); });
     findCodeBtn.onclick = () => scan(code => {
-      const p = products.find(x => x.barcode === code);
+      // UPC ed EAN possono differire solo per uno zero iniziale
+      const key = c => (c || '').trim().replace(/^0+/, '');
+      const p = products.find(x => x.barcode && key(x.barcode) === key(code));
       if (p) return openDetail(p.id);
-      openForm(); barcodeInput.value = code; toast('Nuovo codice: aggiungi il prodotto');
+      alert(`Prodotto non trovato.\nCodice letto: ${code}`);
     });
 
     // Schede: il tasto "indietro" del telefono le chiude
