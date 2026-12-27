@@ -206,7 +206,7 @@
 </head>
 <body>
   <header>
-    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v18</span><button class="link" id="backupBtn">Backup</button></div>
+    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v19</span><button class="link" id="backupBtn">Backup</button></div>
     <div class="search-row">
       <input type="search" id="searchInput" placeholder="Cerca" style="min-width:0" autocomplete="off" />
       <button class="icon-btn" id="findCodeBtn" title="Cerca con codice a barre" aria-label="Cerca con codice a barre">▥</button>
@@ -332,7 +332,7 @@
 
   <div class="overlay" id="scanOverlay">
     <div class="sheet">
-      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v18</small></h2>
+      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v19</small></h2>
       <div class="scanner">
         <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
         <div class="frame"><div class="laser"></div></div>
@@ -841,10 +841,16 @@
     };
 
     // ========== Cassa ==========
+    // Sotto la soglia il prodotto è considerato non trovato
+    function goodMatches(scored, hasModel) {
+      const min = hasModel ? 0.55 : 0.8;
+      return scored.filter(p => p._score >= min && p._score >= scored[0]._score - 0.12).slice(0, 3);
+    }
     let candCode = '', candBlob = null;
     function showCandidates(title, list, code = '', blob = null) {
       candCode = code; candBlob = blob;
       candTitle.textContent = title;
+      candPhoto.textContent = list.length || !blob ? '📷 Cerca con foto' : '📷 Riprova con un\'altra foto';
       offBox.textContent = '';
       candList.innerHTML = list.map(p => `<button class="cand" data-id="${p.id}"><img src="${p.thumbUrl || ''}" alt=""><span>${escapeHtml(p.name)}<b>${p.price ? '€ ' + escapeHtml(p.price) : 'Senza prezzo'}</b></span></button>`).join('');
       candList.querySelectorAll('.cand').forEach(el => el.onclick = () => {
@@ -953,6 +959,9 @@
         const file = e.target.files[0];
         if (!file) return;
         toast('Analisi in corso...');
+        candList.innerHTML = ''; offBox.textContent = '';
+        candOverlay.classList.remove('show');
+        document.getElementById('detailOverlay').classList.remove('show');
         // Se nella foto c'è il codice a barre di un prodotto, è il risultato certo
         const code = await readCode(file).catch(() => null);
         const exact = code && products.find(p => p.barcode === code);
@@ -970,7 +979,13 @@
             } catch (e) {} // foto illeggibile: la salta
           }
           scored.sort((a, b) => b._score - a._score);
-          showCandidates('È uno di questi?', scored.slice(0, 3), pending.code, await shrink(file));
+          const matches = goodMatches(scored, !!model);
+          const photo = await shrink(file);
+          if (matches.length) showCandidates('È uno di questi?', matches, pending.code, photo);
+          else {
+            const best = scored.length ? ` (somiglianza massima ${Math.round(scored[0]._score * 100)}%)` : '';
+            showCandidates(`Prodotto non riconosciuto${best}`, [], code || pending.code, photo);
+          }
       };
       input.click();
     };
