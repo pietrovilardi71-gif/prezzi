@@ -206,7 +206,7 @@
 </head>
 <body>
   <header>
-    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v20</span><button class="link" id="backupBtn">Backup</button></div>
+    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v21</span><button class="link" id="backupBtn">Backup</button></div>
     <div class="search-row">
       <input type="search" id="searchInput" placeholder="Cerca" style="min-width:0" autocomplete="off" />
       <button class="icon-btn" id="findCodeBtn" title="Cerca con codice a barre" aria-label="Cerca con codice a barre">▥</button>
@@ -223,6 +223,8 @@
     <button class="btn btn-secondary" id="todoBtn" style="width:100%;margin-top:8px" hidden></button>
     <div id="recent" style="display:flex;gap:8px;overflow-x:auto;margin-top:8px"></div>
   </section>
+
+  <div style="padding:8px 12px 0"><button class="btn btn-primary" id="webBtn" style="width:100%" hidden>🌐 Cerca online</button></div>
 
   <div class="cats" id="catBar"></div>
 
@@ -332,7 +334,7 @@
 
   <div class="overlay" id="scanOverlay">
     <div class="sheet">
-      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v20</small></h2>
+      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v21</small></h2>
       <div class="scanner">
         <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
         <div class="frame"><div class="laser"></div></div>
@@ -371,6 +373,16 @@
       </div>
       <div id="discountResult" role="status" style="text-align:center;margin:16px 0;min-height:90px"></div>
       <button class="btn btn-secondary" style="width:100%" onclick="history.back()">Chiudi</button>
+    </div>
+  </div>
+
+  <div class="overlay" id="webOverlay">
+    <div class="sheet">
+      <h2>Risultati online</h2>
+      <div id="webPick" style="text-align:center"></div>
+      <div id="webList"></div>
+      <small>Dati da Open Food Facts: controlla marca, gusto e peso. Senza prezzi.</small>
+      <button class="btn btn-secondary" style="width:100%;margin-top:10px" onclick="history.back()">Chiudi</button>
     </div>
   </div>
 
@@ -790,20 +802,20 @@
 
     // ========== Detail ==========
     // Disegna il codice: EAN/UPC se valido, altrimenti Code 128
-    function drawBarcode(code) {
-      barcodeBox.style.display = 'none';
+    function drawBarcode(code, svg = barcodeSvg, box = barcodeBox) {
+      box.style.display = 'none';
       if (!code) return;
       const type = { 13: 'EAN13', 12: 'UPC', 8: 'EAN8' }[/^\d+$/.test(code) ? code.length : 0];
       for (const format of [type, 'CODE128']) {
         if (!format) continue;
         let ok = false;
         try {
-          JsBarcode(barcodeSvg, code, { format, width: 3, height: 110, margin: 16, displayValue: false, valid: v => ok = v });
+          JsBarcode(svg, code, { format, width: 3, height: 110, margin: 16, displayValue: false, valid: v => ok = v });
         } catch (e) {}
         if (!ok) continue;
         // viewBox: il disegno si adatta allo schermo senza tagli
-        barcodeSvg.setAttribute('viewBox', `0 0 ${parseFloat(barcodeSvg.getAttribute('width'))} ${parseFloat(barcodeSvg.getAttribute('height'))}`);
-        barcodeBox.style.display = 'block';
+        svg.setAttribute('viewBox', `0 0 ${parseFloat(svg.getAttribute('width'))} ${parseFloat(svg.getAttribute('height'))}`);
+        box.style.display = 'block';
         return;
       }
     }
@@ -889,13 +901,15 @@
       offBox.innerHTML = `${found.image ? `<img src="${escapeHtml(found.image)}" alt="" style="max-height:160px;max-width:100%;border-radius:8px">` : ''}
         <p style="font-weight:700">${escapeHtml(found.name)}</p><small>Dati da Open Food Facts: controllali</small>
         <button class="btn btn-primary" style="width:100%;margin-top:8px">➕ Aggiungi con questi dati</button>`;
-      offBox.querySelector('button').onclick = () => {
-        candOverlay.classList.remove('show');
-        openForm();
-        barcodeInput.value = code;
-        nameInput.value = found.name;
-        if (found.image) photoJob = fetch(found.image).then(r => { if (!r.ok) throw 0; return r.blob(); }).then(setPhoto).catch(() => toast('Foto non scaricata: scattala tu'));
-      };
+      offBox.querySelector('button').onclick = () => addFromWeb(code, found.name, found.image);
+    }
+    function addFromWeb(code, name, image) {
+      candOverlay.classList.remove('show');
+      webOverlay.classList.remove('show');
+      openForm();
+      barcodeInput.value = code;
+      nameInput.value = name;
+      if (image) photoJob = fetch(image).then(r => { if (!r.ok) throw 0; return r.blob(); }).then(setPhoto).catch(() => toast('Foto non scaricata: scattala tu'));
     }
     noCodeBtn.onclick = () => { candCode = ''; visualSearchBtn.click(); };
     noPriceBtn.onclick = () => scan(code => {
@@ -960,8 +974,48 @@
     discountChoices.onclick = e => { if (e.target.dataset.off) { off = +e.target.dataset.off; fullPrice.blur(); showDiscount(); } };
     discountBtn.onclick = () => { fullPrice.value = ''; off = 0; showDiscount(); showSheet('discountOverlay'); fullPrice.focus(); };
 
+    // ========== Ricerca online per nome ==========
+    let webQuery = 0;
+    webBtn.onclick = async () => {
+      const q = searchInput.value.trim();
+      if (!q) return;
+      const id = ++webQuery;
+      webPick.innerHTML = '';
+      webList.textContent = 'Cerco...';
+      showSheet('webOverlay');
+      try {
+        const res = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&fields=code,product_name,product_name_it,brands,quantity,image_front_small_url`);
+        if (!res.ok) throw 0;
+        const found = ((await res.json()).products || []).map(p => {
+          const title = p.product_name_it || p.product_name;
+          return title && p.code && { code: p.code, image: p.image_front_small_url, name: [title, p.brands?.split(',')[0], p.quantity].filter(Boolean).join(' - ') };
+        }).filter(Boolean);
+        if (id !== webQuery) return;
+        webList.innerHTML = found.length ? '' : 'Nessun risultato. Prova con meno parole.';
+        for (const p of found) {
+          const b = document.createElement('button');
+          b.className = 'cand';
+          b.innerHTML = `<img src="${escapeHtml(p.image || '')}" alt=""><span>${escapeHtml(p.name)}<small style="display:block">${escapeHtml(p.code)}</small></span>`;
+          b.onclick = () => pickWeb(p);
+          webList.append(b);
+        }
+      } catch (e) {
+        if (id === webQuery) webList.textContent = navigator.onLine ? 'Ricerca online non disponibile, riprova tra un minuto.' : 'Sei senza internet.';
+      }
+    };
+    function pickWeb(p) {
+      webPick.innerHTML = `<p style="font-weight:700">${escapeHtml(p.name)}</p>
+        <div style="background:#fff;border-radius:12px;padding:8px"><svg style="max-width:100%;height:auto"></svg></div>
+        <p style="font-size:1.4rem;letter-spacing:2px">${escapeHtml(p.code)}</p>
+        <button class="btn btn-primary" style="width:100%;margin-bottom:12px">➕ Salva nel mio archivio</button>`;
+      drawBarcode(p.code, webPick.querySelector('svg'), webPick.querySelector('div'));
+      webPick.querySelector('button').onclick = () => addFromWeb(p.code, p.name, p.image);
+      webPick.scrollIntoView();
+    }
+
     // ========== Search ==========
-    document.getElementById('searchInput').oninput = () => renderGrid();
+    document.getElementById('searchInput').oninput = () => { webBtn.hidden = !searchInput.value.trim(); renderGrid(); };
+    searchInput.onkeydown = e => { if (e.key === 'Enter') searchInput.blur(); };
 
     // Visual search
     document.getElementById('visualSearchBtn').onclick = () => {
