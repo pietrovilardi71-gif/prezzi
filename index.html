@@ -201,7 +201,7 @@
 </head>
 <body>
   <header>
-    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v11</span><button class="link" id="backupBtn">Backup</button></div>
+    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v12</span><button class="link" id="backupBtn">Backup</button></div>
     <div class="search-row">
       <input type="search" id="searchInput" placeholder="Cerca" style="min-width:0" autocomplete="off" />
       <button class="icon-btn" id="findCodeBtn" title="Cerca con codice a barre" aria-label="Cerca con codice a barre">▥</button>
@@ -266,6 +266,12 @@
         <label>Nuova categoria (se serve)</label>
         <input type="text" id="newCatInput" placeholder="es. Frutta, Latticini..." />
       </div>
+      <div class="form-group" style="display:flex;gap:8px">
+        <div style="flex:1;min-width:0"><label>Corsia</label><input type="text" id="aisleInput" placeholder="es. 4" /></div>
+        <div style="flex:1;min-width:0"><label>Ripiano</label>
+          <select id="shelfInput"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+        </div>
+      </div>
       <div class="form-group">
         <label>Note / descrizione</label>
         <textarea id="notesInput" placeholder="Opzionale"></textarea>
@@ -285,6 +291,7 @@
       <div class="detail-price" id="detailPrice"></div>
       <div style="background:#fff;border-radius:12px;padding:8px;text-align:center" id="barcodeBox"><svg id="barcodeSvg" style="max-width:100%;height:auto"></svg></div>
       <div class="detail-barcode" id="detailBarcode"></div>
+      <p id="detailPos" style="font-size:1.2rem;font-weight:700;margin:8px 0"></p>
       <p id="detailCat" style="color:var(--muted);margin:8px 0"></p>
       <p id="detailNotes" style="margin:12px 0;white-space:pre-wrap"></p>
       <div class="btn-row">
@@ -312,7 +319,7 @@
 
   <div class="overlay" id="scanOverlay">
     <div class="sheet">
-      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v11</small></h2>
+      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v12</small></h2>
       <div class="scanner">
         <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
         <div class="frame"><div class="laser"></div></div>
@@ -555,7 +562,8 @@
             (p.name || '').toLowerCase().includes(q) ||
             (p.barcode || '').toLowerCase().includes(q) ||
             (p.category || '').toLowerCase().includes(q) ||
-            (p.notes || '').toLowerCase().includes(q)
+            (p.notes || '').toLowerCase().includes(q) ||
+            position(p).toLowerCase().replace(' ·', '').includes(q)
           );
         }
       }
@@ -577,6 +585,7 @@
               <div class="card-name">${escapeHtml(p.name)}</div>
               <div class="card-price">${p.price ? '€ ' + escapeHtml(p.price) : '—'}</div>
               <div class="card-meta">${escapeHtml(p.category || '')} ${p.barcode ? '· ' + escapeHtml(p.barcode) : ''}</div>
+              <div class="card-meta">${position(p) ? '📍 ' + escapeHtml(position(p)) : ''}</div>
               ${score}
             </div>
           </div>`;
@@ -642,6 +651,8 @@
       document.getElementById('barcodeInput').value = editProduct?.barcode || '';
       document.getElementById('notesInput').value = editProduct?.notes || '';
       document.getElementById('newCatInput').value = '';
+      aisleInput.value = editProduct?.aisle || '';
+      shelfInput.value = editProduct?.shelf || '';
       if (editProduct?.category) document.getElementById('catSelect').value = editProduct.category;
 
       const preview = document.getElementById('photoPreview');
@@ -708,6 +719,8 @@
         price: document.getElementById('priceInput').value.trim(),
         barcode: document.getElementById('barcodeInput').value.trim(),
         category,
+        aisle: aisleInput.value.trim(),
+        shelf: shelfInput.value,
         notes: document.getElementById('notesInput').value.trim(),
         photoBlob: currentPhotoBlob,
         extras,
@@ -752,6 +765,8 @@
       }
     }
 
+    const position = p => [p.aisle && `Corsia ${p.aisle}`, p.shelf && `Ripiano ${p.shelf}`].filter(Boolean).join(' · ');
+
     function openDetail(id) {
       const p = products.find(x => x.id === id);
       if (!p) return;
@@ -761,6 +776,7 @@
       document.getElementById('detailPrice').textContent = p.price ? '€ ' + p.price : 'Prezzo non impostato';
       document.getElementById('detailBarcode').textContent = p.barcode || 'Nessun codice';
       drawBarcode(p.barcode);
+      detailPos.textContent = position(p) ? '📍 ' + position(p) : '';
       document.getElementById('detailCat').textContent = 'Categoria: ' + (p.category || '—');
       document.getElementById('detailNotes').textContent = p.notes || '';
       showSheet('detailOverlay');
