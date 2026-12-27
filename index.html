@@ -196,18 +196,31 @@
     .reading span:nth-child(2) { animation-delay: .2s; }
     .reading span:nth-child(3) { animation-delay: .4s; }
     @keyframes blink { 50% { opacity: .15; } }
+    #detailPrice[data-big] { font-size: 2.6rem; font-weight: 800; }
+    .cand { display: flex; gap: 12px; align-items: center; width: 100%; padding: 8px; margin-bottom: 8px; border: 0; border-radius: 12px; background: rgba(127,127,127,.15); color: inherit; text-align: left; font-size: 1rem; }
+    .cand img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; }
+    .cand b { display: block; font-size: 1.4rem; }
     .hidden { display: none !important; }
   </style>
 </head>
 <body>
   <header>
-    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v12</span><button class="link" id="backupBtn">Backup</button></div>
+    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v13</span><button class="link" id="backupBtn">Backup</button></div>
     <div class="search-row">
       <input type="search" id="searchInput" placeholder="Cerca" style="min-width:0" autocomplete="off" />
       <button class="icon-btn" id="findCodeBtn" title="Cerca con codice a barre" aria-label="Cerca con codice a barre">▥</button>
       <button class="icon-btn primary" id="visualSearchBtn" aria-label="Cerca con foto" title="Cerca con foto">📷</button>
     </div>
   </header>
+
+  <section style="padding:12px 12px 0">
+    <div style="display:flex;gap:8px">
+      <button class="btn btn-primary" id="noCodeBtn" style="min-height:72px;font-size:1.05rem">📷<br>Manca il codice</button>
+      <button class="btn btn-primary" id="noPriceBtn" style="min-height:72px;font-size:1.05rem">€<br>Manca il prezzo</button>
+    </div>
+    <button class="btn btn-secondary" id="todoBtn" style="width:100%;margin-top:8px" hidden></button>
+    <div id="recent" style="display:flex;gap:8px;overflow-x:auto;margin-top:8px"></div>
+  </section>
 
   <div class="cats" id="catBar"></div>
 
@@ -288,7 +301,8 @@
     <div class="sheet">
       <img id="detailImg" class="detail-img" />
       <h2 id="detailName" style="margin-top:12px"></h2>
-      <div class="detail-price" id="detailPrice"></div>
+      <div class="detail-price" id="detailPrice" data-big></div>
+      <div id="detailDate" style="color:var(--muted);font-size:.85rem"></div>
       <div style="background:#fff;border-radius:12px;padding:8px;text-align:center" id="barcodeBox"><svg id="barcodeSvg" style="max-width:100%;height:auto"></svg></div>
       <div class="detail-barcode" id="detailBarcode"></div>
       <p id="detailPos" style="font-size:1.2rem;font-weight:700;margin:8px 0"></p>
@@ -319,13 +333,23 @@
 
   <div class="overlay" id="scanOverlay">
     <div class="sheet">
-      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v12</small></h2>
+      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v13</small></h2>
       <div class="scanner">
         <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
         <div class="frame"><div class="laser"></div></div>
       </div>
       <p class="reading" role="status">Lettura in corso<span>.</span><span>.</span><span>.</span></p>
       <button class="btn btn-secondary" style="width:100%;margin-top:12px" onclick="history.back()">Annulla</button>
+    </div>
+  </div>
+
+  <div class="overlay" id="candOverlay">
+    <div class="sheet">
+      <h2 id="candTitle"></h2>
+      <div id="candList"></div>
+      <button class="btn btn-primary" id="candPhoto" style="width:100%;margin-top:10px">📷 Cerca con foto</button>
+      <button class="btn btn-secondary" id="candTodo" style="width:100%;margin-top:10px">🕒 Salva in "Da completare"</button>
+      <button class="btn btn-secondary" style="width:100%;margin-top:10px" onclick="history.back()">Chiudi</button>
     </div>
   </div>
 
@@ -617,6 +641,7 @@
       renderCategories();
       renderCatSelect();
       renderGrid();
+      renderHome();
     }
 
     // ========== Form ==========
@@ -646,7 +671,7 @@
       renderExtras();
       editingId = editProduct ? editProduct.id : null;
       document.getElementById('formTitle').textContent = editProduct ? 'Modifica prodotto' : 'Nuovo prodotto';
-      document.getElementById('nameInput').value = editProduct?.name || '';
+      document.getElementById('nameInput').value = editProduct?.todo ? '' : editProduct?.name || '';
       document.getElementById('priceInput').value = editProduct?.price || '';
       document.getElementById('barcodeInput').value = editProduct?.barcode || '';
       document.getElementById('notesInput').value = editProduct?.notes || '';
@@ -714,7 +739,9 @@
         categories.sort();
       }
 
+      const before = products.find(p => p.id === editingId);
       const product = {
+        priceDate: before && before.price === document.getElementById('priceInput').value.trim() ? (before.priceDate || before.updatedAt) : Date.now(),
         name,
         price: document.getElementById('priceInput').value.trim(),
         barcode: document.getElementById('barcodeInput').value.trim(),
@@ -776,6 +803,9 @@
       document.getElementById('detailPrice').textContent = p.price ? '€ ' + p.price : 'Prezzo non impostato';
       document.getElementById('detailBarcode').textContent = p.barcode || 'Nessun codice';
       drawBarcode(p.barcode);
+      const when = p.priceDate || p.updatedAt;
+      detailDate.textContent = p.price && when ? 'Prezzo del ' + new Date(when).toLocaleDateString('it-IT') : '';
+      remember(p.id);
       detailPos.textContent = position(p) ? '📍 ' + position(p) : '';
       document.getElementById('detailCat').textContent = 'Categoria: ' + (p.category || '—');
       document.getElementById('detailNotes').textContent = p.notes || '';
@@ -797,6 +827,59 @@
       await loadAll();
     };
 
+    // ========== Cassa ==========
+    let candCode = '', candBlob = null;
+    function showCandidates(title, list, code = '', blob = null) {
+      candCode = code; candBlob = blob;
+      candTitle.textContent = title;
+      candList.innerHTML = list.map(p => `<button class="cand" data-id="${p.id}"><img src="${p.thumbUrl || ''}" alt=""><span>${escapeHtml(p.name)}<b>${p.price ? '€ ' + escapeHtml(p.price) : 'Senza prezzo'}</b></span></button>`).join('');
+      candList.querySelectorAll('.cand').forEach(el => el.onclick = () => {
+        candOverlay.classList.remove('show');
+        openDetail(+el.dataset.id);
+      });
+      candTodo.hidden = !code && !blob;
+      showSheet('candOverlay');
+    }
+    noCodeBtn.onclick = () => { candCode = ''; visualSearchBtn.click(); };
+    noPriceBtn.onclick = () => scan(code => {
+      const key = c => (c || '').trim().replace(/^0+/, '');
+      const p = products.find(x => x.barcode && key(x.barcode) === key(code));
+      if (p && p.price) return openDetail(p.id);
+      showCandidates(p ? `${p.name}: prezzo mancante` : `Non in archivio: ${code}`, p ? [p] : [], p ? '' : code);
+    });
+    candPhoto.onclick = () => visualSearchBtn.click();
+    candTodo.onclick = async () => {
+      candTodo.disabled = true;
+      try {
+        await saveProduct({ name: 'Da completare', price: '', barcode: candCode, category: '', notes: '', photoBlob: candBlob, extras: [], todo: true, updatedAt: Date.now() });
+        history.back();
+        toast('Salvato in Da completare');
+        await loadAll();
+      } catch (e) { toast('Errore salvataggio'); }
+      candTodo.disabled = false;
+    };
+
+    const recentIds = () => { try { return JSON.parse(localStorage.getItem('recenti')) || []; } catch (e) { return []; } };
+    function remember(id) {
+      try { localStorage.setItem('recenti', JSON.stringify([id, ...recentIds().filter(x => x !== id)].slice(0, 5))); } catch (e) {}
+      renderHome();
+    }
+    function renderHome() {
+      const todo = products.filter(p => p.todo);
+      todoBtn.hidden = !todo.length;
+      todoBtn.textContent = `🕒 Da completare: ${todo.length}`;
+      todoBtn.onclick = () => renderGrid(todo);
+      recent.innerHTML = '';
+      for (const p of recentIds().map(id => products.find(x => x.id === id)).filter(Boolean)) {
+        const b = document.createElement('button');
+        b.className = 'cat-chip';
+        b.style.whiteSpace = 'nowrap';
+        b.textContent = `↺ ${p.name}${p.price ? ' · € ' + p.price : ''}`;
+        b.onclick = () => openDetail(p.id);
+        recent.append(b);
+      }
+    }
+
     // ========== Search ==========
     document.getElementById('searchInput').oninput = () => renderGrid();
 
@@ -806,6 +889,8 @@
       input.type = 'file';
       input.accept = 'image/*';
       input.capture = 'environment';
+      const pending = { code: candCode };
+      candCode = '';
       input.onchange = async (e) => {
         const file = e.target.files[0];
         if (!file) return;
@@ -813,13 +898,13 @@
         // Se nella foto c'è il codice a barre di un prodotto, è il risultato certo
         const code = await readCode(file).catch(() => null);
         const exact = code && products.find(p => p.barcode === code);
-        if (exact) return openDetail(exact.id);
+        if (exact) { candOverlay.classList.remove('show'); return openDetail(exact.id); }
         const model = await loadModel();
         if (!model) toast('Modello non disponibile: confronto semplice');
         const queries = await describePhoto(file, model, [0.9, 0.65]).catch(() => null);
         if (!queries) return toast('Foto non leggibile');
           const scored = [];
-          for (const p of products.filter(p => p.photoBlob)) {
+          for (const p of products.filter(p => p.photoBlob && !p.todo)) {
             try {
               await ensureViews(p, model);
               await new Promise(res => setTimeout(res));
@@ -827,17 +912,7 @@
             } catch (e) {} // foto illeggibile: la salta
           }
           scored.sort((a, b) => b._score - a._score);
-          scored.splice(6);
-
-          if (scored.length === 0) {
-            toast('Nessuna foto da confrontare');
-            return;
-          }
-          currentCat = 'Tutti';
-          document.getElementById('searchInput').value = '';
-          renderCategories();
-          renderGrid(scored);
-          toast('Risultati per somiglianza');
+          showCandidates('È uno di questi?', scored.slice(0, 3), pending.code, await shrink(file));
       };
       input.click();
     };
@@ -948,7 +1023,7 @@
           if (!p.name) continue;
           if (photo?.startsWith('data:image/')) p.photoBlob = await (await fetch(photo)).blob();
           p.extras = await Promise.all(more.filter(m => m.startsWith('data:image/')).map(async m => (await fetch(m)).blob()));
-          const old = products.find(x => p.barcode ? x.barcode === p.barcode : x.name === p.name);
+          const old = products.find(x => p.barcode ? x.barcode === p.barcode : (p.todo ? x.todo && x.updatedAt === p.updatedAt : x.name === p.name));
           if (old) p.id = old.id;
           await saveProduct(p);
         }
