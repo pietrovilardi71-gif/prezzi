@@ -206,7 +206,7 @@
 </head>
 <body>
   <header>
-    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v23</span><button class="link" id="backupBtn">Backup</button></div>
+    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v24</span><button class="link" id="backupBtn">Backup</button></div>
     <div class="search-row">
       <input type="search" id="searchInput" placeholder="Cerca" style="min-width:0" autocomplete="off" />
       <button class="icon-btn" id="findCodeBtn" title="Cerca con codice a barre" aria-label="Cerca con codice a barre">▥</button>
@@ -219,6 +219,7 @@
       <button class="btn btn-primary" id="noCodeBtn" style="min-height:72px;font-size:1.05rem">📷<br>Manca il codice</button>
       <button class="btn btn-primary" id="noPriceBtn" style="min-height:72px;font-size:1.05rem">€<br>Manca il prezzo</button>
     </div>
+    <button class="btn btn-primary" id="quickBtn" style="width:100%;margin-top:8px">⚡ Registrazione rapida</button>
     <button class="btn btn-secondary" id="discountBtn" style="width:100%;margin-top:8px">% Calcola sconto</button>
     <button class="btn btn-secondary" id="todoBtn" style="width:100%;margin-top:8px" hidden></button>
     <div id="recent" style="display:flex;gap:8px;overflow-x:auto;margin-top:8px"></div>
@@ -334,7 +335,7 @@
 
   <div class="overlay" id="scanOverlay">
     <div class="sheet">
-      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v23</small></h2>
+      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v24</small></h2>
       <div class="scanner">
         <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
         <div class="frame"><div class="laser"></div></div>
@@ -707,7 +708,27 @@
       }).catch(() => toast('Foto non leggibile'));
     };
 
+    let quick = false;
+    // Scansione, scheda, salva e di nuovo scansione
+    function quickNext() {
+      scan(code => {
+        const key = c => (c || '').trim().replace(/^0+/, '');
+        const p = products.find(x => x.barcode && key(x.barcode) === key(code));
+        openForm(p || null);
+        quick = true;
+        saveBtn.textContent = 'Salva e successivo';
+        if (p) return toast('Già in archivio: aggiorna se serve');
+        barcodeInput.value = code;
+        findOnline(code).then(found => {
+          if (found && !nameInput.value && barcodeInput.value === code) nameInput.value = found.name;
+        });
+      });
+    }
+    quickBtn.onclick = quickNext;
+
     function openForm(editProduct = null) {
+      quick = false;
+      saveBtn.textContent = 'Salva';
       extras = [...(editProduct?.extras || [])];
       renderExtras();
       editingId = editProduct ? editProduct.id : null;
@@ -798,6 +819,7 @@
       saveBtn.disabled = true;
       try {
         await saveProduct(product);
+        if (quick) window.addEventListener('popstate', () => setTimeout(quickNext, 400), { once: true });
         history.back();
         toast(editingId ? 'Aggiornato' : 'Salvato');
         await loadAll();
