@@ -200,12 +200,13 @@
     .cand { display: flex; gap: 12px; align-items: center; width: 100%; padding: 8px; margin-bottom: 8px; border: 0; border-radius: 12px; background: rgba(127,127,127,.15); color: inherit; text-align: left; font-size: 1rem; }
     .cand img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; }
     .cand b { display: block; font-size: 1.4rem; }
+    #catBar { flex-wrap: wrap; }
     .hidden { display: none !important; }
   </style>
 </head>
 <body>
   <header>
-    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v15</span><button class="link" id="backupBtn">Backup</button></div>
+    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v16</span><button class="link" id="backupBtn">Backup</button></div>
     <div class="search-row">
       <input type="search" id="searchInput" placeholder="Cerca" style="min-width:0" autocomplete="off" />
       <button class="icon-btn" id="findCodeBtn" title="Cerca con codice a barre" aria-label="Cerca con codice a barre">▥</button>
@@ -276,10 +277,7 @@
         <label>Categoria</label>
         <select id="catSelect"></select>
       </div>
-      <div class="form-group">
-        <label>Nuova categoria (se serve)</label>
-        <input type="text" id="newCatInput" placeholder="es. Frutta, Latticini..." />
-      </div>
+      
       <div class="form-group" style="display:flex;gap:8px">
         <div style="flex:1;min-width:0"><label>Corsia</label><input type="text" id="aisleInput" placeholder="es. 4" /></div>
         <div style="flex:1;min-width:0"><label>Ripiano</label>
@@ -334,7 +332,7 @@
 
   <div class="overlay" id="scanOverlay">
     <div class="sheet">
-      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v15</small></h2>
+      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v16</small></h2>
       <div class="scanner">
         <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
         <div class="frame"><div class="laser"></div></div>
@@ -555,7 +553,7 @@
 
     // ========== State ==========
     let products = [];
-    let categories = ['Frutta', 'Verdura', 'Latticini', 'Carne', 'Pesce', 'Pane', 'Bevande', 'Altro'];
+    const categories = ['Altro', 'DRO', 'GEM', 'PROF', 'LAS', 'FEV', 'CAR', 'GAS', 'PAN'];
     let currentCat = 'Tutti';
     let editingId = null;
     let currentPhotoBlob = null;
@@ -574,7 +572,7 @@
       const bar = document.getElementById('catBar');
       const all = ['Tutti', ...categories];
       bar.innerHTML = all.map(c =>
-        `<button class="cat-chip ${c === currentCat ? 'active' : ''}" data-cat="${escapeHtml(c)}">${escapeHtml(c)}</button>`
+        `<button class="cat-chip ${c === currentCat ? 'active' : ''}" data-cat="${escapeHtml(c)}">${c === 'Tutti' ? 'Tutte' : escapeHtml(c)}</button>`
       ).join('');
       bar.querySelectorAll('.cat-chip').forEach(btn => {
         btn.onclick = () => {
@@ -653,9 +651,10 @@
           p.thumbUrl = URL.createObjectURL(p.photoBlob);
         }
       });
-      // Extract unique categories
-      const fromDb = [...new Set(products.map(p => p.category).filter(Boolean))];
-      categories = [...new Set([...categories, ...fromDb])].sort();
+      // categorie fisse: quelle vecchie o sconosciute diventano Altro
+      products.forEach(p => {
+        p.category = categories.find(c => c.toLowerCase() === (p.category || '').toLowerCase()) || 'Altro';
+      });
       renderCategories();
       renderCatSelect();
       renderGrid();
@@ -693,7 +692,6 @@
       document.getElementById('priceInput').value = editProduct?.price || '';
       document.getElementById('barcodeInput').value = editProduct?.barcode || '';
       document.getElementById('notesInput').value = editProduct?.notes || '';
-      document.getElementById('newCatInput').value = '';
       aisleInput.value = editProduct?.aisle || '';
       shelfInput.value = editProduct?.shelf || '';
       if (editProduct?.category) document.getElementById('catSelect').value = editProduct.category;
@@ -750,12 +748,7 @@
       const name = document.getElementById('nameInput').value.trim();
       if (!name) { toast('Inserisci il nome'); return; }
 
-      let category = document.getElementById('newCatInput').value.trim() || document.getElementById('catSelect').value;
-      if (!category) category = 'Altro';
-      if (!categories.includes(category)) {
-        categories.push(category);
-        categories.sort();
-      }
+      const category = document.getElementById('catSelect').value || 'Altro';
 
       const before = products.find(p => p.id === editingId);
       const product = {
