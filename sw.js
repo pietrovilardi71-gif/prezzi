@@ -1,4 +1,4 @@
-const CACHE_NAME = 'archivio-prezzi-v16';
+const CACHE_NAME = 'archivio-prezzi-v17';
 const MODEL_CACHE = 'modello-v1'; // file grandi: restano tra un aggiornamento e l'altro
 const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './zxing.min.js', './jsbarcode.min.js'];
 

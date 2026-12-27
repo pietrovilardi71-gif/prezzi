@@ -206,7 +206,7 @@
 </head>
 <body>
   <header>
-    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v16</span><button class="link" id="backupBtn">Backup</button></div>
+    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v17</span><button class="link" id="backupBtn">Backup</button></div>
     <div class="search-row">
       <input type="search" id="searchInput" placeholder="Cerca" style="min-width:0" autocomplete="off" />
       <button class="icon-btn" id="findCodeBtn" title="Cerca con codice a barre" aria-label="Cerca con codice a barre">▥</button>
@@ -332,7 +332,7 @@
 
   <div class="overlay" id="scanOverlay">
     <div class="sheet">
-      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v16</small></h2>
+      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v17</small></h2>
       <div class="scanner">
         <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
         <div class="frame"><div class="laser"></div></div>
@@ -553,7 +553,7 @@
 
     // ========== State ==========
     let products = [];
-    const categories = ['Altro', 'DRO', 'GEM', 'PROF', 'LAS', 'FEV', 'CAR', 'GAS', 'PAN'];
+    const categories = ['Altro', 'DRO', 'GEM', 'PROF', 'LAS', 'FEV', 'CAR', 'GAS', 'PAN', 'PIANTE'];
     let currentCat = 'Tutti';
     let editingId = null;
     let currentPhotoBlob = null;
