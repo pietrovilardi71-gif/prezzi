@@ -205,7 +205,7 @@
 </head>
 <body>
   <header>
-    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v14</span><button class="link" id="backupBtn">Backup</button></div>
+    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v15</span><button class="link" id="backupBtn">Backup</button></div>
     <div class="search-row">
       <input type="search" id="searchInput" placeholder="Cerca" style="min-width:0" autocomplete="off" />
       <button class="icon-btn" id="findCodeBtn" title="Cerca con codice a barre" aria-label="Cerca con codice a barre">▥</button>
@@ -218,6 +218,7 @@
       <button class="btn btn-primary" id="noCodeBtn" style="min-height:72px;font-size:1.05rem">📷<br>Manca il codice</button>
       <button class="btn btn-primary" id="noPriceBtn" style="min-height:72px;font-size:1.05rem">€<br>Manca il prezzo</button>
     </div>
+    <button class="btn btn-secondary" id="discountBtn" style="width:100%;margin-top:8px">% Calcola sconto</button>
     <button class="btn btn-secondary" id="todoBtn" style="width:100%;margin-top:8px" hidden></button>
     <div id="recent" style="display:flex;gap:8px;overflow-x:auto;margin-top:8px"></div>
   </section>
@@ -333,7 +334,7 @@
 
   <div class="overlay" id="scanOverlay">
     <div class="sheet">
-      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v14</small></h2>
+      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v15</small></h2>
       <div class="scanner">
         <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
         <div class="frame"><div class="laser"></div></div>
@@ -350,6 +351,24 @@
       <button class="btn btn-primary" id="candPhoto" style="width:100%;margin-top:10px">📷 Cerca con foto</button>
       <button class="btn btn-secondary" id="candTodo" style="width:100%;margin-top:10px">🕒 Salva in "Da completare"</button>
       <button class="btn btn-secondary" style="width:100%;margin-top:10px" onclick="history.back()">Chiudi</button>
+    </div>
+  </div>
+
+  <div class="overlay" id="discountOverlay">
+    <div class="sheet">
+      <h2>Calcola sconto</h2>
+      <div class="form-group">
+        <label for="fullPrice">Prezzo (€)</label>
+        <input type="text" id="fullPrice" inputmode="decimal" placeholder="0,00" autocomplete="off" style="font-size:1.6rem" />
+      </div>
+      <div style="display:flex;gap:8px" id="discountChoices">
+        <button class="btn btn-secondary" data-off="20">20%</button>
+        <button class="btn btn-secondary" data-off="30">30%</button>
+        <button class="btn btn-secondary" data-off="40">40%</button>
+        <button class="btn btn-secondary" data-off="50">50%</button>
+      </div>
+      <div id="discountResult" role="status" style="text-align:center;margin:16px 0;min-height:90px"></div>
+      <button class="btn btn-secondary" style="width:100%" onclick="history.back()">Chiudi</button>
     </div>
   </div>
 
@@ -878,6 +897,21 @@
         recent.append(b);
       }
     }
+
+    // ========== Sconto ==========
+    let off = 0;
+    function showDiscount() {
+      discountChoices.querySelectorAll('button').forEach(b => b.className = 'btn ' + (+b.dataset.off === off ? 'btn-primary' : 'btn-secondary'));
+      const text = fullPrice.value.replace(/[€\s]/g, '').replace(',', '.');
+      const cents = Math.round(Number(text) * 100);
+      if (!off || !(cents > 0)) { discountResult.textContent = ''; return; }
+      const final = Math.round(cents * (100 - off) / 100); // in centesimi, senza errori di arrotondamento
+      const euro = c => '€ ' + (c / 100).toFixed(2).replace('.', ',');
+      discountResult.innerHTML = `<div style="font-size:2.8rem;font-weight:800">${euro(final)}</div><div style="color:var(--muted)">Risparmio ${euro(cents - final)}</div>`;
+    }
+    fullPrice.oninput = showDiscount;
+    discountChoices.onclick = e => { if (e.target.dataset.off) { off = +e.target.dataset.off; fullPrice.blur(); showDiscount(); } };
+    discountBtn.onclick = () => { fullPrice.value = ''; off = 0; showDiscount(); showSheet('discountOverlay'); fullPrice.focus(); };
 
     // ========== Search ==========
     document.getElementById('searchInput').oninput = () => renderGrid();
