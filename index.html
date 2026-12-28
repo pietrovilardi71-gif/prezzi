@@ -206,7 +206,7 @@
 </head>
 <body>
   <header>
-    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v28</span><span><button class="link" id="backupBtn">Backup</button><button class="link" id="settingsBtn" aria-label="Impostazioni" style="font-size:1.6rem">⚙️</button></span></div>
+    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v29</span><span><button class="link" id="backupBtn">Backup</button><button class="link" id="settingsBtn" aria-label="Impostazioni" style="font-size:1.6rem">⚙️</button></span></div>
     <div class="search-row">
       <input type="search" id="searchInput" placeholder="Cerca" style="min-width:0" autocomplete="off" />
       <button class="icon-btn" id="findCodeBtn" title="Cerca con codice a barre" aria-label="Cerca con codice a barre">▥</button>
@@ -345,7 +345,7 @@
 
   <div class="overlay" id="scanOverlay">
     <div class="sheet">
-      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v28</small></h2>
+      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v29</small></h2>
       <div class="scanner">
         <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
         <div class="frame"><div class="laser"></div></div>
@@ -398,6 +398,7 @@
       <button class="btn btn-primary" id="webCompare" style="width:100%;margin-bottom:10px" hidden>📷 Confronta con la mia foto</button>
       <input type="file" id="webPhoto" accept="image/*" capture="environment" hidden />
       <p id="webStatus" role="status"></p>
+      <button class="btn btn-primary" id="webRetry" style="width:100%;margin-bottom:10px" hidden>🔄 Riprova</button>
       <div id="webPick" style="text-align:center"></div>
       <div id="webList"></div>
       <small>Dati da Open Food Facts: controlla marca, gusto e peso. Senza prezzi.</small>
@@ -1057,10 +1058,18 @@
 
     // ========== Ricerca online per nome ==========
     let webQuery = 0;
-    webBtn.onclick = () => runWeb(searchInput.value.trim());
+    webBtn.onclick = () => { webBlob = null; runWeb(searchInput.value.trim()); };
+    // Ricerca e foto restano in memoria, così "Riprova" non richiede un nuovo scatto
+    let webTerm = '', webBlob = null;
+    async function searchAndCompare() {
+      await runWeb(webTerm);
+      if (webBlob && webOverlay.classList.contains('show') && webFound.some(p => p.image)) await compareWeb(webBlob);
+    }
     async function runWeb(q) {
       if (!q) return;
       webFound = [];
+      webTerm = q;
+      webRetry.hidden = true;
       const id = ++webQuery;
       webPick.innerHTML = '';
       webStatus.textContent = '';
@@ -1080,7 +1089,8 @@
         webCompare.hidden = !found.some(p => p.image);
         renderWeb(found);
       } catch (e) {
-        if (id === webQuery) webList.textContent = navigator.onLine ? 'Ricerca online non disponibile, riprova tra un minuto.' : 'Sei senza internet.';
+        if (id === webQuery) webList.textContent = navigator.onLine ? 'Ricerca online non disponibile. Aspetta qualche secondo e tocca Riprova.' : 'Sei senza internet.';
+        if (id === webQuery) webRetry.hidden = false;
       }
     }
     let webFound = [];
@@ -1102,16 +1112,20 @@
     };
     // Stessa foto usata per l'archivio e per i risultati online
     candOnline.onclick = async () => {
-      const q = candQuery.value.trim(), blob = candBlob;
+      const q = candQuery.value.trim();
       if (!q) { toast('Scrivi la marca o il prodotto'); return candQuery.focus(); }
+      webTerm = q; webBlob = candBlob;
       candOverlay.classList.remove('show');
-      await runWeb(q);
-      if (webOverlay.classList.contains('show') && webFound.some(p => p.image)) await compareWeb(blob);
+      await searchAndCompare();
     };
+    // se l'elenco c'è già, rifà solo il confronto
+    webRetry.onclick = () => webFound.length && webBlob ? compareWeb(webBlob) : searchAndCompare();
     candQuery.onkeydown = e => { if (e.key === 'Enter') { candQuery.blur(); candOnline.click(); } };
     async function compareWeb(file) {
       const id = webQuery, list = webFound;
       const current = () => id === webQuery && webOverlay.classList.contains('show');
+      webBlob = file;
+      webRetry.hidden = true;
       webCompare.disabled = true;
       webPick.innerHTML = '';
       try {
@@ -1134,7 +1148,8 @@
         if (!current()) return;
         renderWeb([...list].sort((a, b) => (b.score ?? -1) - (a.score ?? -1)));
         webStatus.textContent = compared ? `Confrontate ${compared} foto: le più simili sono in cima. Controlla prima di usare il codice.` : 'Non riesco a scaricare le foto online.';
-      } catch (e) { webStatus.textContent = 'Confronto non riuscito, riprova.'; }
+        webRetry.hidden = !!compared;
+      } catch (e) { webStatus.textContent = 'Confronto non riuscito.'; webRetry.hidden = false; }
       finally { webCompare.disabled = false; }
     }
 
