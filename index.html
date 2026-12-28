@@ -206,7 +206,7 @@
 </head>
 <body>
   <header>
-    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v26</span><button class="link" id="backupBtn">Backup</button></div>
+    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v27</span><span><button class="link" id="backupBtn">Backup</button><button class="link" id="settingsBtn" aria-label="Impostazioni" style="font-size:1.6rem">⚙️</button></span></div>
     <div class="search-row">
       <input type="search" id="searchInput" placeholder="Cerca" style="min-width:0" autocomplete="off" />
       <button class="icon-btn" id="findCodeBtn" title="Cerca con codice a barre" aria-label="Cerca con codice a barre">▥</button>
@@ -345,7 +345,7 @@
 
   <div class="overlay" id="scanOverlay">
     <div class="sheet">
-      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v26</small></h2>
+      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v27</small></h2>
       <div class="scanner">
         <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
         <div class="frame"><div class="laser"></div></div>
@@ -413,6 +413,21 @@
         <button class="btn btn-secondary" onclick="history.back()">Non ora</button>
         <button class="btn btn-primary" id="dueYes">Sì, scegli dove</button>
       </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="settingsOverlay">
+    <div class="sheet">
+      <h2>⚙️ Impostazioni</h2>
+      <div class="form-group">
+        <label for="newCat">Nuovo reparto</label>
+        <div style="display:flex;gap:8px">
+          <input type="text" id="newCat" maxlength="12" placeholder="es. SUR" autocapitalize="characters" style="flex:1;min-width:0" />
+          <button class="btn btn-primary" id="addCat" style="flex:0 0 auto">Aggiungi</button>
+        </div>
+      </div>
+      <div id="catList"></div>
+      <button class="btn btn-secondary" style="width:100%;margin-top:12px" onclick="history.back()">Chiudi</button>
     </div>
   </div>
 
@@ -600,6 +615,18 @@
     // ========== State ==========
     let products = [];
     const categories = ['Altro', 'DRO', 'GEM', 'PROF', 'LAS', 'FEV', 'CAR', 'GAS', 'PAN', 'PIANTE'];
+    const baseCount = categories.length;
+    // Aggiunge un reparto se non esiste già (maiuscole indifferenti)
+    function addCategory(name) {
+      name = (name || '').trim().toUpperCase().slice(0, 12);
+      if (!name || name === 'TUTTE' || name === 'TUTTI' || categories.some(c => c.toUpperCase() === name)) return false;
+      categories.push(name);
+      return true;
+    }
+    function saveCategories() {
+      try { localStorage.setItem('reparti', JSON.stringify(categories.slice(baseCount))); } catch (e) {}
+    }
+    try { (JSON.parse(localStorage.getItem('reparti')) || []).forEach(addCategory); } catch (e) {}
     let currentCat = 'Tutti';
     let editingId = null;
     let currentPhotoBlob = null;
@@ -1121,6 +1148,30 @@
       webPick.scrollIntoView();
     }
 
+    // ========== Impostazioni ==========
+    function renderSettings() {
+      catList.innerHTML = categories.slice(baseCount).map(c => `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0"><b>${escapeHtml(c)}</b><button class="link" data-del="${escapeHtml(c)}">Elimina</button></div>`).join('') || '<p>Non hai ancora aggiunto reparti.</p>';
+    }
+    settingsBtn.onclick = () => { renderSettings(); showSheet('settingsOverlay'); };
+    addCat.onclick = async () => {
+      if (!addCategory(newCat.value)) return toast(newCat.value.trim() ? 'Reparto già presente' : 'Scrivi un nome');
+      saveCategories();
+      newCat.value = '';
+      renderSettings();
+      await loadAll();
+      toast('Reparto aggiunto');
+    };
+    newCat.onkeydown = e => { if (e.key === 'Enter') addCat.click(); };
+    catList.onclick = async e => {
+      const name = e.target.dataset.del;
+      if (!name || !confirm(`Eliminare il reparto ${name}? I suoi prodotti compariranno in Altro.`)) return;
+      categories.splice(categories.indexOf(name), 1);
+      saveCategories();
+      if (currentCat === name) currentCat = 'Tutti';
+      renderSettings();
+      await loadAll();
+    };
+
     // ========== Search ==========
     document.getElementById('searchInput').oninput = () => { webBtn.hidden = !searchInput.value.trim(); renderGrid(); };
     searchInput.onkeydown = e => { if (e.key === 'Enter') searchInput.blur(); };
@@ -1344,6 +1395,7 @@
         if (!confirm(`Importare ${list.length} prodotti? Quelli con lo stesso codice o nome vengono aggiornati.`)) return;
         for (const { id, photo, more = [], ...p } of list) {
           if (!p.name) continue;
+          if (p.category && addCategory(p.category)) saveCategories();
           if (photo?.startsWith('data:image/')) p.photoBlob = await (await fetch(photo)).blob();
           p.extras = await Promise.all(more.filter(m => m.startsWith('data:image/')).map(async m => (await fetch(m)).blob()));
           const old = products.find(x => p.barcode ? x.barcode === p.barcode : (p.todo ? x.todo && x.updatedAt === p.updatedAt : x.name === p.name));
