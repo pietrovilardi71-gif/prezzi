@@ -206,7 +206,7 @@
 </head>
 <body>
   <header>
-    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v24</span><button class="link" id="backupBtn">Backup</button></div>
+    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v25</span><button class="link" id="backupBtn">Backup</button></div>
     <div class="search-row">
       <input type="search" id="searchInput" placeholder="Cerca" style="min-width:0" autocomplete="off" />
       <button class="icon-btn" id="findCodeBtn" title="Cerca con codice a barre" aria-label="Cerca con codice a barre">▥</button>
@@ -328,6 +328,15 @@
         <button class="btn btn-primary" id="exportBtn">Esporta</button>
         <button class="btn btn-secondary" onclick="importInput.click()">Importa</button>
       </div>
+      <div class="form-group" style="margin-top:12px">
+        <label for="backupEvery">Promemoria backup</label>
+        <select id="backupEvery">
+          <option value="7">Ogni settimana</option>
+          <option value="30">Ogni mese</option>
+          <option value="0">Disattivato</option>
+        </select>
+        <p id="backupLast"></p>
+      </div>
       <input type="file" id="importInput" accept=".json,application/json" hidden />
       <button class="btn btn-secondary" style="width:100%;margin-top:10px" onclick="history.back()">Chiudi</button>
     </div>
@@ -335,7 +344,7 @@
 
   <div class="overlay" id="scanOverlay">
     <div class="sheet">
-      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v24</small></h2>
+      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v25</small></h2>
       <div class="scanner">
         <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
         <div class="frame"><div class="laser"></div></div>
@@ -392,6 +401,17 @@
       <div id="webList"></div>
       <small>Dati da Open Food Facts: controlla marca, gusto e peso. Senza prezzi.</small>
       <button class="btn btn-secondary" style="width:100%;margin-top:10px" onclick="history.back()">Chiudi</button>
+    </div>
+  </div>
+
+  <div class="overlay" id="dueOverlay">
+    <div class="sheet">
+      <h2>È il momento del backup</h2>
+      <p id="dueText"></p>
+      <div class="btn-row">
+        <button class="btn btn-secondary" onclick="history.back()">Non ora</button>
+        <button class="btn btn-primary" id="dueYes">Sì, salva</button>
+      </div>
     </div>
   </div>
 
@@ -684,6 +704,7 @@
       renderCatSelect();
       renderGrid();
       renderHome();
+      setTimeout(checkBackup, 800);
     }
 
     // ========== Form ==========
@@ -1238,7 +1259,31 @@
     }));
 
     // Backup
-    backupBtn.onclick = () => showSheet('backupOverlay');
+    backupBtn.onclick = () => { showLast(); showSheet('backupOverlay'); };
+
+    // Promemoria: il file viene creato solo dopo il consenso
+    const read = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+    const store = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+    backupEvery.value = read('backupOgni') ?? '7';
+    backupEvery.onchange = () => { store('backupOgni', backupEvery.value); toast('Impostazione salvata'); };
+    function showLast() {
+      const last = +read('ultimoBackup');
+      backupLast.textContent = last ? 'Ultimo backup: ' + new Date(last).toLocaleDateString('it-IT') : 'Nessun backup ancora.';
+    }
+    let askedAt = 0;
+    function checkBackup() {
+      const days = +backupEvery.value, last = +read('ultimoBackup');
+      if (!days || !products.length || Date.now() - last < days * 864e5) return;
+      // dopo "Non ora" richiede al massimo una volta al giorno
+      if (Date.now() - Math.max(askedAt, +read('backupChiesto')) < 864e5) return;
+      if (document.querySelector('.overlay.show')) return;
+      askedAt = Date.now();
+      store('backupChiesto', askedAt);
+      dueText.textContent = `Vuoi salvare una copia di ${products.length} prodotti con le foto? Il file finisce di solito in Download.`;
+      showSheet('dueOverlay');
+    }
+    dueYes.onclick = () => { history.back(); exportBtn.onclick(); };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBackup(); });
     const toData = blob => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(blob); });
     exportBtn.onclick = async () => {
       const out = [];
@@ -1248,6 +1293,8 @@
       a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' }));
       a.download = `prezzi-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
+      store('ultimoBackup', Date.now());
+      showLast();
       toast('Backup scaricato');
     };
     importInput.onchange = async () => {
