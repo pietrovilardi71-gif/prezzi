@@ -206,7 +206,7 @@
 </head>
 <body>
   <header>
-    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v27</span><span><button class="link" id="backupBtn">Backup</button><button class="link" id="settingsBtn" aria-label="Impostazioni" style="font-size:1.6rem">⚙️</button></span></div>
+    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v28</span><span><button class="link" id="backupBtn">Backup</button><button class="link" id="settingsBtn" aria-label="Impostazioni" style="font-size:1.6rem">⚙️</button></span></div>
     <div class="search-row">
       <input type="search" id="searchInput" placeholder="Cerca" style="min-width:0" autocomplete="off" />
       <button class="icon-btn" id="findCodeBtn" title="Cerca con codice a barre" aria-label="Cerca con codice a barre">▥</button>
@@ -345,7 +345,7 @@
 
   <div class="overlay" id="scanOverlay">
     <div class="sheet">
-      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v27</small></h2>
+      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v28</small></h2>
       <div class="scanner">
         <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
         <div class="frame"><div class="laser"></div></div>
@@ -1164,12 +1164,19 @@
     newCat.onkeydown = e => { if (e.key === 'Enter') addCat.click(); };
     catList.onclick = async e => {
       const name = e.target.dataset.del;
-      if (!name || !confirm(`Eliminare il reparto ${name}? I suoi prodotti compariranno in Altro.`)) return;
+      if (!name) return;
+      // conferma con un secondo tocco, senza finestre del browser
+      if (!e.target.dataset.sure) {
+        e.target.dataset.sure = '1';
+        e.target.textContent = 'Tocca di nuovo per eliminare';
+        return;
+      }
       categories.splice(categories.indexOf(name), 1);
       saveCategories();
       if (currentCat === name) currentCat = 'Tutti';
       renderSettings();
       await loadAll();
+      toast('Reparto eliminato');
     };
 
     // ========== Search ==========
