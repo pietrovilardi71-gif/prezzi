@@ -206,7 +206,7 @@
 </head>
 <body>
   <header>
-    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v25</span><button class="link" id="backupBtn">Backup</button></div>
+    <div class="top"><h1>📦 Archivio Prezzi</h1><span style="color:var(--muted);font-size:.85rem">v26</span><button class="link" id="backupBtn">Backup</button></div>
     <div class="search-row">
       <input type="search" id="searchInput" placeholder="Cerca" style="min-width:0" autocomplete="off" />
       <button class="icon-btn" id="findCodeBtn" title="Cerca con codice a barre" aria-label="Cerca con codice a barre">▥</button>
@@ -337,14 +337,15 @@
         </select>
         <p id="backupLast"></p>
       </div>
-      <input type="file" id="importInput" accept=".json,application/json" hidden />
+      <button class="btn btn-primary" id="driveBtn" style="width:100%;margin-top:10px">☁️ Copia su Google Drive</button>
+      <input type="file" id="importInput" accept=".json,.txt,application/json,text/plain" hidden />
       <button class="btn btn-secondary" style="width:100%;margin-top:10px" onclick="history.back()">Chiudi</button>
     </div>
   </div>
 
   <div class="overlay" id="scanOverlay">
     <div class="sheet">
-      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v25</small></h2>
+      <h2>Inquadra il codice <small style="color:var(--muted);font-size:.7rem">v26</small></h2>
       <div class="scanner">
         <video id="scanVideo" playsinline muted style="width:100%;max-height:60dvh;object-fit:cover;border-radius:12px;background:#000"></video>
         <div class="frame"><div class="laser"></div></div>
@@ -410,7 +411,7 @@
       <p id="dueText"></p>
       <div class="btn-row">
         <button class="btn btn-secondary" onclick="history.back()">Non ora</button>
-        <button class="btn btn-primary" id="dueYes">Sì, salva</button>
+        <button class="btn btn-primary" id="dueYes">Sì, scegli dove</button>
       </div>
     </div>
   </div>
@@ -1259,7 +1260,7 @@
     }));
 
     // Backup
-    backupBtn.onclick = () => { showLast(); showSheet('backupOverlay'); };
+    backupBtn.onclick = () => { resetDrive(); showLast(); showSheet('backupOverlay'); };
 
     // Promemoria: il file viene creato solo dopo il consenso
     const read = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
@@ -1282,16 +1283,56 @@
       dueText.textContent = `Vuoi salvare una copia di ${products.length} prodotti con le foto? Il file finisce di solito in Download.`;
       showSheet('dueOverlay');
     }
-    dueYes.onclick = () => { history.back(); exportBtn.onclick(); };
+    dueYes.onclick = () => {
+      dueOverlay.classList.remove('show');
+      backupBtn.onclick();
+    };
     document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBackup(); });
     const toData = blob => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(blob); });
-    exportBtn.onclick = async () => {
+    async function buildBackup() {
       const out = [];
       for (const { thumbUrl, photoBlob, views, viewsTag, feat, emb, extras = [], ...p } of products)
         out.push({ ...p, photo: photoBlob ? await toData(photoBlob) : null, more: await Promise.all(extras.map(toData)) });
+      return JSON.stringify(out);
+    }
+    const backupName = ext => `prezzi-${new Date().toISOString().slice(0, 10)}.${ext}`;
+    // In due tocchi: il telefono apre la condivisione solo subito dopo un tocco
+    let driveFile = null;
+    driveBtn.onclick = async () => {
+      if (!driveFile) {
+        driveBtn.disabled = true;
+        driveBtn.textContent = 'Preparo il file...';
+        try {
+          // .txt perché la condivisione del telefono non accetta .json
+          driveFile = new File([await buildBackup()], backupName('txt'), { type: 'text/plain' });
+          driveBtn.textContent = '📤 File pronto: tocca e scegli Drive';
+        } catch (e) { resetDrive(); toast('Backup non riuscito'); }
+        driveBtn.disabled = false;
+        return;
+      }
+      if (!navigator.canShare?.({ files: [driveFile] })) {
+        resetDrive();
+        return toast('Condivisione non disponibile: usa Esporta e carica il file su Drive');
+      }
+      try {
+        await navigator.share({ files: [driveFile], title: driveFile.name });
+        store('ultimoBackup', Date.now());
+        showLast();
+        resetDrive();
+      } catch (e) {
+        if (e.name !== 'AbortError') toast('Invio non riuscito: usa Esporta e carica il file su Drive');
+      }
+    };
+    function resetDrive() {
+      driveFile = null;
+      driveBtn.disabled = false;
+      driveBtn.textContent = '☁️ Copia su Google Drive';
+    }
+    exportBtn.onclick = async () => {
+      const data = await buildBackup();
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' }));
-      a.download = `prezzi-${new Date().toISOString().slice(0, 10)}.json`;
+      a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+      a.download = backupName('json');
       a.click();
       store('ultimoBackup', Date.now());
       showLast();
